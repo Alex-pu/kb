@@ -53,6 +53,9 @@ h2{font-size:clamp(32px,4.6vw,64px);line-height:.98;letter-spacing:-.045em;font-
 .plan-card ul{padding-left:18px;color:var(--mut);font-size:14px;margin:12px 0 20px}
 .plan-card li+li{margin-top:7px}
 .plan-card .btn{align-self:flex-start}
+.module-card{min-height:280px}
+.module-card ul{padding-left:18px;color:var(--mut);font-size:14px;margin-top:14px}
+.module-card li+li{margin-top:7px}
 #contact{position:relative;overflow:hidden;border-top:1px solid var(--bd)}
 .mail{display:inline-block;margin-top:36px;font-size:clamp(24px,4vw,52px);letter-spacing:-.04em;font-weight:500;border-bottom:3px solid var(--g)}
 .rows{display:flex;gap:56px;flex-wrap:wrap;margin-top:56px;font-size:15px}
@@ -85,7 +88,6 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
   <nav>
     <a class="logo" href="#top" aria-label="Kore Bench home"><img src="/logo-new.png" alt="Kore Bench System"></a>
     <div class="links"><a href="#system">System</a><a href="#features">Modules</a><a href="#pricing">Plans</a><a href="#contact">Contact</a></div>
-    <div style="display:flex;gap:10px"><a class="btn alt" href="/login" target="_top">Staff login</a><a class="btn" href="#contact">Sign up</a></div>
   </nav>
   <div class="copy" id="top">
     <div><p class="tag">Hospitality, retail &amp; property operations</p><h1>Everything<br>bends to<br>the <em>core</em></h1></div>
@@ -102,9 +104,9 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 
 <section id="features" style="padding-top:0"><div class="wrap">
   <div class="grid">
-    <div class="card"><span>01 · Hospitality &amp; property</span><div><h3>Guest operations</h3><p>Coordinate front desk, rooms, housekeeping, restaurant tables, kitchen orders and room charges.</p></div></div>
-    <div class="card"><span>02 · Retail &amp; service</span><div><h3>Daily sales</h3><p>Run point of sale, catalog, stock, shifts and outlet activity from a shared web-based workspace.</p></div></div>
-    <div class="card"><span>03 · Back office</span><div><h3>Business control</h3><p>Bring together accounting, reporting, payroll, staff roles and audit history as your operation grows.</p></div></div>
+    <div class="card module-card"><span>01 · Hospitality &amp; property</span><div><h3>Guest operations</h3><p>Manage the complete guest journey across rooms and outlets.</p><ul><li>Front desk, room rack and guest bookings</li><li>Check-in, check-out and guest folios</li><li>Room types, rates and availability</li><li>Housekeeping status and room checklists</li><li>Restaurant tables, bills and kitchen KOTs</li><li>Approved restaurant room charges</li></ul></div></div>
+    <div class="card module-card"><span>02 · Retail &amp; service</span><div><h3>Daily sales</h3><p>Run sales and stock activity from one outlet workspace.</p><ul><li>Touch POS and configurable catalog</li><li>Cash, card and M-Pesa payments</li><li>Cashier shifts and till reconciliation</li><li>Stock levels, movements and adjustments</li><li>Purchases and supplier receiving</li><li>Outlet supply requests and home delivery</li></ul></div></div>
+    <div class="card module-card"><span>03 · Back office</span><div><h3>Business control</h3><p>Keep operations, finances and staff oversight connected.</p><ul><li>Command dashboard and sales reports</li><li>Double-entry accounting and ledgers</li><li>Expenses, trial balance and financial statements</li><li>Casual payroll and weekly payment folios</li><li>Staff accounts, roles and permissions</li><li>Audit history and activity tracking</li></ul></div></div>
   </div>
 </div></section>
 
@@ -112,9 +114,9 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
   <p class="k">Packages</p>
   <h2>Choose the right constellation.</h2>
   <div class="grid">
-    <article class="card plan-card"><span>HYDRA CONSTELLATION</span><div><h3>All your operations, connected.</h3><p class="price">KSh 60,000 <small>one-time</small></p><ul><li>Access to all modules</li><li>KSh 20,000 annual maintenance after the first year</li><li>On-call technician support</li></ul><a class="btn" href="#contact">Choose Hydra</a></div></article>
-    <article class="card plan-card"><span>VIRGO CONSTELLATION</span><div><h3>All modules, plus integrations.</h3><p class="price">KSh 60,000 <small>one-time</small></p><ul><li>All modules with eTIMS and M-Pesa integration</li><li>KSh 12,000 annual maintenance after the first year</li><li>On-call technician support</li></ul><a class="btn" href="#contact">Choose Virgo</a></div></article>
-    <article class="card plan-card"><span>URSA MAJOR</span><div><h3>Made for small businesses.</h3><p class="price">KSh 10,000 <small>initial</small></p><ul><li>Web-based access to all modules, tailored for small SMEs</li><li>KSh 1,000 per month</li><li>On-call technician support</li></ul><a class="btn" href="#contact">Choose Ursa Major</a></div></article>
+    <article class="card plan-card"><span>HYDRA CONSTELLATION</span><div><h3>Complete core operations.</h3><p class="price">KSh 35,000 <small>one-time</small></p><ul><li>POS, catalog, shifts and basic reports</li><li>Tables, bills, kitchen tickets and room charges</li><li>Rooms, housekeeping and guest folios</li><li>Inventory, purchases and casual payroll</li><li>Accounting, roles and audit history</li><li>1 property and 1 outlet</li><li>KSh 8,000 annual maintenance after year one</li></ul><a class="btn" href="#contact">Choose Hydra</a></div></article>
+    <article class="card plan-card"><span>VIRGO CONSTELLATION</span><div><h3>Operations with live integrations.</h3><p class="price">KSh 50,000 <small>one-time</small></p><ul><li>Everything in Hydra</li><li>DigiTax/eTIMS fiscal integration</li><li>M-Pesa Daraja payments and callbacks</li><li>Thermal printer configuration</li><li>Home delivery and rider operations</li><li>Up to 3 properties or outlets</li><li>KSh 10,000 annual maintenance after year one</li></ul><a class="btn" href="#contact">Choose Virgo</a></div></article>
+    <article class="card plan-card"><span>URSA MAJOR</span><div><h3>A simple start for small SMEs.</h3><p class="price">KSh 10,000 <small>initial</small></p><ul><li>POS, catalog and basic stock</li><li>Cashier shifts and sales reports</li><li>1 property and 1 outlet</li><li>Up to 5 staff accounts</li><li>Cash payments and manual M-Pesa references</li><li>Standard onboarding and setup</li><li>KSh 1,500 per month</li></ul><a class="btn" href="#contact">Choose Ursa Major</a></div></article>
   </div>
 </div></section>
 
@@ -139,8 +141,8 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
       <label>Package of interest<select name="plan" required><option value="">Select a package</option><option value="hydra">Hydra Constellation</option><option value="virgo">Virgo Constellation</option><option value="ursa-major">Ursa Major</option><option value="not-sure">Help me choose</option></select></label>
       <label>Preferred demo date and time<input type="datetime-local" name="preferredDemoAt" required></label>
       <label class="wide">Anything else we should know? (optional)<textarea name="message" maxlength="2000"></textarea></label>
+      <button class="btn wide" type="submit"><b></b><span>Send demo request</span></button>
       <p class="form-note">Your details are recorded as a sales lead only. No account or password is created.</p>
-      <button class="btn" type="submit"><b></b><span>Send demo request</span></button>
       <p class="form-status" id="form-status" role="status" aria-live="polite"></p>
     </form>
   </div>
