@@ -24,7 +24,8 @@ import {
   ShieldCheck,
   Sparkles,
   UserRound,
-  Wallet
+  Wallet,
+  Truck,
 } from "lucide-react";
 
 interface NavItem {
@@ -43,6 +44,8 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { title: "Front Desk & Rooms", href: "/rooms", icon: BedDouble, permission: "frontdesk:read" },
       { title: "Housekeeping", href: "/housekeeping", icon: Sparkles, permission: "housekeeping:write" },
       { title: "Kitchen Display (KDS)", href: "/kds", icon: ChefHat, permission: "kds:read" },
+      { title: "Home Delivery", href: "/delivery", icon: Truck, permission: "delivery:manage" },
+      { title: "My Deliveries", href: "/rider", icon: Truck, permission: "delivery:rider" },
       { title: "Store Requests", href: "/store-requests", icon: ClipboardList, permission: "inventory:request" },
     ],
   },

@@ -1,13 +1,13 @@
-# Kore Bench Database Setup (Postgres / Neon)
+# Kore Bench Database Setup (Postgres)
 
-Kore Bench connects straight to a plain Postgres database (we use [Neon](https://neon.tech)) via the `pg` driver. There is no Supabase, no Docker, and no PostgREST layer — the Next.js server is the only thing that talks to the database, and it enforces tenant isolation itself (see the RLS note below).
+Kore Bench connects to a plain PostgreSQL database via the `pg` driver. It can use PostgreSQL on the same server or a managed provider; no Neon-specific driver or service is required. There is no Supabase, Docker, or PostgREST layer — the Next.js server is the only thing that talks to the database, and it enforces tenant isolation itself (see the RLS note below).
 
 ## 1. Set your connection string
 
 Create `.env.local` in the repo root (already gitignored) with at least:
 
 ```env
-DATABASE_URL=postgres://user:password@host/dbname?sslmode=require
+DATABASE_URL=postgresql://user:password@127.0.0.1:5432/kore_bench
 SESSION_SECRET=<64-char hex, see below>
 LOCAL_API_TOKEN=<long random token>
 ```
@@ -18,7 +18,111 @@ Generate random secrets with:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-See `.env.example` for the full list of variables.
+Use a URL-encoded password in `DATABASE_URL` if it contains reserved URL characters. A local PostgreSQL connection does not need `sslmode=require`.
+
+## Self-hosted deployment (Ubuntu/Debian, systemd, Cloudflare Tunnel)
+
+This setup runs PostgreSQL and the Next.js server on your VPS. `cloudflared` sends public HTTPS traffic to the app on `127.0.0.1:3000`; neither the app port nor PostgreSQL needs to be exposed publicly. Install Node.js 20.9 or newer (Node 22 LTS recommended), npm, Git, PostgreSQL, and PostgreSQL's contrib extensions (the migrations use `uuid-ossp`). Install Node/npm system-wide so systemd can find them; verify with `node --version` and `npm --version`.
+
+```bash
+sudo apt update
+sudo apt install -y git postgresql postgresql-contrib
+```
+
+### Clone the repository and create the database
+
+Use a dedicated, unprivileged service account. Configure a read-only GitHub deploy key for it if the repository is private:
+
+```bash
+sudo useradd --system --user-group --home-dir /opt/kore-bench --shell /usr/sbin/nologin korebench
+sudo install -d -o korebench -g korebench /opt/kore-bench
+sudo -u korebench git clone <GITHUB_SSH_URL> /opt/kore-bench
+```
+
+Create a separate PostgreSQL login and database (replace the database/user names if desired):
+
+```bash
+sudo -u postgres createuser --pwprompt kore_bench_app
+sudo -u postgres createdb --owner=kore_bench_app kore_bench
+```
+
+Create `/opt/kore-bench/.env.local` on the server, owned by `korebench` and readable only by that account. Do not copy your development `.env.local` or commit production secrets:
+
+```env
+DATABASE_URL=postgresql://kore_bench_app:URL_ENCODED_PASSWORD@127.0.0.1:5432/kore_bench
+SESSION_SECRET=<64-character-hex-secret>
+LOCAL_API_TOKEN=<long-random-token>
+DARAJA_CONFIG_ENCRYPTION_KEY=<64-character-hex-key>
+```
+
+Generate `SESSION_SECRET` and `DARAJA_CONFIG_ENCRYPTION_KEY` independently with the Node command above. `DARAJA_CONFIG_ENCRYPTION_KEY` is required if you use encrypted Daraja or SMTP credentials; keep it backed up and unchanged. Keep optional integration credentials (for example TextSMS) in this server-only file too. If using the delivery embed, set `DELIVERY_EMBED_ALLOWED_ORIGINS` here before building; changing it later requires a rebuild.
+
+```bash
+sudo chown korebench:korebench /opt/kore-bench/.env.local
+sudo chmod 600 /opt/kore-bench/.env.local
+cd /opt/kore-bench
+sudo -u korebench npm ci
+sudo -u korebench npm run db:migrate
+sudo -u korebench npm run build
+sudo -u korebench npm run db:bootstrap
+```
+
+Bootstrap creates the initial platform super-admin; enter its password at the hidden prompt. Back up the database before applying migrations to an existing installation.
+
+### Run the app with systemd
+
+Create `/etc/systemd/system/kore-bench.service` (change `/usr/bin/npm` to the result of `command -v npm` if npm is installed elsewhere):
+
+```ini
+[Unit]
+Description=Kore Bench Next.js application
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=korebench
+Group=korebench
+WorkingDirectory=/opt/kore-bench
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/kore-bench/.env.local
+ExecStart=/usr/bin/npm start -- --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and check the service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now kore-bench
+sudo systemctl status kore-bench
+curl -I http://127.0.0.1:3000
+```
+
+In the Cloudflare Zero Trust tunnel's public hostname route, point your hostname to `http://127.0.0.1:3000`. Ensure `cloudflared` runs on this VPS and that the route targets loopback; do not open ports 3000 or 5432 to the internet. TLS is terminated by Cloudflare for the public hostname.
+
+### Deploy updates with `git pull`
+
+After the desired changes have been committed and pushed to GitHub, pull them on the server. This sequence causes brief downtime while the app is rebuilt; stop before proceeding if the database backup or any command fails:
+
+```bash
+set -e
+sudo systemctl stop kore-bench
+cd /opt/kore-bench
+sudo -u korebench git pull --ff-only origin main
+sudo -u korebench npm ci
+sudo -u korebench npm run db:migrate
+sudo -u korebench npm run build
+sudo systemctl start kore-bench
+sudo systemctl --no-pager --full status kore-bench
+```
+
+Check service logs with `sudo journalctl -u kore-bench -n 100 --no-pager`. Keep the `.env.local` file and PostgreSQL data directory out of Git and include the database in your regular backup plan.
 
 ### Daraja credentials in the server environment (single outlet)
 
@@ -53,6 +157,38 @@ Migration `036_one_open_shift_per_outlet_area.sql` enforces one open shift per o
 Migration `037_purchases.sql` adds the separate **Purchases** workspace. Staff with stock-management permission can save editable drafts, mark them ordered, and receive all lines at once; receiving posts the quantities to Central Store and records stock movements in the same transaction. New items added there are stock-only supplies (name and unit), not POS products. Purchase reports support daily, weekly, and custom date ranges; **Export PDF** opens the browser print dialog, where users can print or choose **Save as PDF**. Apply migrations before using the workspace.
 
 Migration `039_property_email.sql` adds each property's SMTP configuration and grouped email contacts. Property admins manage mailbox settings and contacts in **Property Settings**; report senders select saved contacts/groups from **Reports & Analytics** or **Purchases**. The report email is a generated PDF attachment. Apply the migration before using email settings.
+
+### Home delivery
+
+Migration `041_home_delivery.sql` creates the delivery settings, paid order workflow, KDS tickets, rider locations, customer tracking events, and SMS outbox. Apply migrations before enabling **Home Delivery**. Configure each outlet's pickup pin, service radius, flat delivery fee, and rider speed in the delivery workspace. Assign the `delivery:manage` permission to operations staff and `delivery:rider` to each rider.
+
+To embed an outlet's storefront in an external website, configure the exact HTTPS origins that may frame the checkout and tracking pages before running `npm run build`. Rebuild and redeploy whenever this allowlist changes:
+
+```env
+DELIVERY_EMBED_ALLOWED_ORIGINS=https://restaurant.example.com,https://www.restaurant.example.com
+```
+
+Origins must include the scheme and must not include a path. Unlisted origins cannot frame the order or tracking pages. Add this snippet to the partner website, replacing the host and outlet UUID:
+
+```html
+<script async
+  src="https://YOUR-KOREBENCH-HOST/delivery-embed.js"
+  data-outlet-id="OUTLET-UUID"
+  data-height="900"></script>
+```
+
+The script creates a responsive iframe, enables geolocation for the delivery map, and adjusts its height as checkout/tracking content changes. The iframe calls Kore Bench APIs from Kore Bench's own origin, so the embed does not require permissive cross-origin API access. If the partner website has a restrictive `Content-Security-Policy`, it must allow the Kore Bench host in `script-src` and `frame-src`; if its `Permissions-Policy` blocks geolocation, allow it for the embedded Kore Bench origin.
+
+Delivery SMS uses the TextSMS POST endpoint. Set these server-only environment variables; never expose or commit them:
+
+```env
+TEXTSMS_API_KEY=<API key from the TextSMS client portal>
+TEXTSMS_PARTNER_ID=<partner ID from the TextSMS client portal>
+TEXTSMS_SHORTCODE=<approved sender ID / shortcode>
+DELIVERY_SMS_CRON_SECRET=<long random secret>
+```
+
+Configure a trusted scheduler to send `POST https://<your-app>/api/delivery/sms/dispatch` with `Authorization: Bearer <DELIVERY_SMS_CRON_SECRET>` every few minutes. The endpoint sends up to 20 queued messages per run, retries transient failures with backoff (up to five attempts), and reports sent/failed counts. Keep the scheduler secret private and invoke it only over HTTPS. TextSMS's documented API endpoint is `https://sms.textsms.co.ke/api/services/sendsms/`; provider credentials and delivery credits are managed in the TextSMS portal. Outgoing SMS requires a funded provider account and an approved sender ID.
 
 ### DigiTax catalog registration
 
@@ -91,7 +227,7 @@ Enter the existing super-admin email, type `RESET` to confirm the account, then 
 
 ### Manage Postgres visually
 
-For this Postgres/Neon database, use **DBeaver Community** (Windows, macOS, or Linux) or **pgAdmin 4**. You can also use Neon Console's SQL Editor for queries. In DBeaver, create a PostgreSQL connection using the host, database, username, password, and SSL/TLS settings from the server's `DATABASE_URL`; never paste the connection string into chat or expose it in a screenshot. Use a least-privilege database account for routine browsing, and avoid editing production data directly unless you have a backup and understand the related application constraints.
+For PostgreSQL, use **DBeaver Community** (Windows, macOS, or Linux) or **pgAdmin 4**. On the VPS, connect locally with the host, database, username, and password from `DATABASE_URL`; use no SSL for a loopback connection. For remote administration, prefer an SSH tunnel rather than exposing PostgreSQL publicly. Never paste the connection string into chat or expose it in a screenshot. Use a least-privilege account for routine browsing, and avoid editing production data directly unless you have a backup and understand the related application constraints.
 
 ## 4. Create your first property
 

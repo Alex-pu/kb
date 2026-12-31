@@ -41,7 +41,15 @@ async function readJsonResponse<T extends object>(response: Response): Promise<T
   try {
     return JSON.parse(text) as T & { success?: boolean; message?: string };
   } catch {
-    throw new Error(`The server returned an unexpected ${response.status} response. Refresh and try again; if it continues, redeploy the latest code.`);
+    const document = new DOMParser().parseFromString(text, "text/html");
+    document.querySelectorAll("script, style, noscript").forEach((element) => element.remove());
+    const details = (document.body.textContent || document.title || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 400);
+    throw new Error(details
+      ? `Server returned HTTP ${response.status}: ${details}`
+      : `Server returned HTTP ${response.status} with a non-JSON response.`);
   }
 }
 

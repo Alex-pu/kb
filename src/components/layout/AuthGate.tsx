@@ -6,13 +6,21 @@ import { useTenantStore } from "@/lib/store/tenant-store";
 import { Loader2, LogOut } from "lucide-react";
 import { landingPageForUser, permissionForPage } from "@/lib/auth/permissions";
 
-const PUBLIC_ROUTES = new Set(["/", "/login"]);
+const AUTH_ENTRY_ROUTES = new Set(["/", "/login"]);
+
+function isPublicRoute(pathname: string) {
+  return AUTH_ENTRY_ROUTES.has(pathname) ||
+    pathname === "/order" || pathname.startsWith("/order/") ||
+    pathname === "/track" || pathname.startsWith("/track/");
+}
 
 /** Hydrates the session on load and gates every route behind a real signed-in user. */
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { isAuthenticated, authLoading, hydrateSession, hasPermission, logout, currentUser } = useTenantStore();
+  const isPublic = isPublicRoute(pathname);
+  const isAuthEntryRoute = AUTH_ENTRY_ROUTES.has(pathname);
   const requiredPermission = permissionForPage(pathname);
   const isSuperAdmin = currentUser?.is_super_admin === true;
   const isSuperAdminRoute = pathname === "/super-admin" || pathname.startsWith("/super-admin/");
@@ -32,23 +40,22 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (pathname === "/" || authLoading) return;
-    const isPublic = PUBLIC_ROUTES.has(pathname);
     if (!isAuthenticated && !isPublic) {
       router.replace("/login");
     } else if (isAuthenticated && isSuperAdmin && !isPublic && !isSuperAdminRoute) {
       router.replace("/super-admin");
     } else if (isAuthenticated && !isSuperAdmin && isSuperAdminRoute && landingPage) {
       router.replace(landingPage);
-    } else if (isAuthenticated && isPublic && landingPage) {
+    } else if (isAuthenticated && isAuthEntryRoute && landingPage) {
       router.replace(landingPage);
-    } else if (isAuthenticated && isPublic && isSuperAdmin) {
+    } else if (isAuthenticated && isAuthEntryRoute && isSuperAdmin) {
       router.replace("/super-admin");
     } else if (isAuthenticated && !isPublic && !canViewPage && landingPage) {
       router.replace(landingPage);
     }
   }, [authLoading, canViewPage, isAuthenticated, isSuperAdmin, isSuperAdminRoute, landingPage, pathname, router]);
 
-  if (pathname === "/") {
+  if (isPublic) {
     return <>{children}</>;
   }
 
@@ -60,11 +67,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!isAuthenticated && !PUBLIC_ROUTES.has(pathname)) {
+  if (!isAuthenticated && !isPublic) {
     return null;
   }
 
-  if (isAuthenticated && !isSuperAdmin && !PUBLIC_ROUTES.has(pathname) && !landingPage) {
+  if (isAuthenticated && !isSuperAdmin && !isPublic && !landingPage) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-neutral-100 dark:bg-neutral-950 p-6">
         <section className="max-w-md space-y-3 text-center">

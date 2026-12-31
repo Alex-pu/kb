@@ -36,7 +36,9 @@ function TicketCard({ kot, canManage, onTransition, onCancel }: { kot: Kot; canM
   const minutes = Math.floor(ageSeconds / 60);
   const seconds = ageSeconds % 60;
   const isAging = minutes >= 10;
-  const action = NEXT_STATUS[kot.status];
+  const action = kot.source === "delivery" && kot.status === "ready"
+    ? undefined
+    : NEXT_STATUS[kot.status];
 
   return (
     <div className={`rounded border-2 bg-white p-4 dark:bg-neutral-900 ${STATUS_STYLES[kot.status]}`}>
@@ -69,7 +71,9 @@ function TicketCard({ kot, canManage, onTransition, onCancel }: { kot: Kot; canM
           <button onClick={() => onTransition(kot.id, action.next)} className="flex min-h-11 flex-1 items-center justify-center rounded bg-black py-2 text-sm font-semibold text-white dark:bg-white dark:text-black">
             {action.label}
           </button>
-          <button onClick={() => onCancel(kot.id)} className="px-2 border border-neutral-300 dark:border-neutral-700 rounded"><X className="w-3.5 h-3.5" /></button>
+          {kot.source !== "delivery" && (
+            <button onClick={() => onCancel(kot.id)} className="px-2 border border-neutral-300 dark:border-neutral-700 rounded"><X className="w-3.5 h-3.5" /></button>
+          )}
         </div>
       )}
     </div>
@@ -89,7 +93,13 @@ export default function KdsPage() {
     void loadRestaurantKots().then((result) => {
       if (!cancelled) setMessage(result.success ? null : result.message);
     });
-    return () => { cancelled = true; };
+    const interval = window.setInterval(() => {
+      void loadRestaurantKots();
+    }, 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [activeOutlet?.id, loadRestaurantKots]);
 
   const visibleKots = kots

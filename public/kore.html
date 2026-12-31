@@ -21,8 +21,9 @@ a{color:inherit;text-decoration:none}
 .hero{position:relative;height:100svh;min-height:640px;overflow:hidden}
 #c{position:absolute;inset:0;width:100%;height:100%;display:block}
 nav{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;align-items:center;justify-content:space-between;padding:22px 28px;max-width:1240px;margin:0 auto}
-.logo{display:flex;align-items:center;width:54px;height:54px;flex:none}
-.logo img{display:block;width:100%;height:100%;object-fit:contain;filter:brightness(0) saturate(100%) invert(72%) sepia(99%) saturate(1352%) hue-rotate(47deg) brightness(102%) contrast(101%)}
+.logo{display:flex;align-items:center;width:205px;height:72px;flex:none}
+.logo picture{display:block;width:100%;height:100%}
+.logo img{display:block;width:100%;height:100%;object-fit:contain}
 .links{display:flex;gap:34px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;font-weight:500}
 .links a{opacity:.7;transition:opacity .2s}.links a:hover{opacity:1}
 .btn{display:inline-flex;align-items:center;gap:10px;padding:12px 20px;border-radius:12px;font-size:14px;font-weight:500;background:var(--fg);color:var(--bg);transition:transform .2s}
@@ -78,7 +79,7 @@ h2{font-size:clamp(32px,4.6vw,64px);line-height:.98;letter-spacing:-.045em;font-
 footer{border-top:1px solid var(--bd);padding:26px 0;font-size:13px;color:var(--mut)}
 footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 @media (max-width:780px){.links{display:none}.copy{flex-direction:column;align-items:flex-start;padding-bottom:28px}.grid{grid-template-columns:1fr}.contact-grid{grid-template-columns:1fr;gap:32px}.lead-form{grid-template-columns:1fr;padding:18px}section{padding:80px 0}.px{width:140px;height:140px}}
-@media (max-width:780px){nav{padding:18px 20px}.hero nav .btn{padding:9px 11px;font-size:12px}}
+@media (max-width:780px){nav{padding:18px 20px}.logo{width:165px;height:58px}}
 @media (prefers-reduced-motion:reduce){.copy>*{animation:none}html{scroll-behavior:auto}}
 </style>
 </head>
@@ -86,7 +87,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 <header class="hero">
   <canvas id="c" aria-hidden="true"></canvas>
   <nav>
-    <a class="logo" href="#top" aria-label="Kore Bench home"><img src="/logo-new.png" alt="Kore Bench System"></a>
+    <a class="logo" href="#top" aria-label="Kore Bench home"><picture><source srcset="/litelogo.png" media="(prefers-color-scheme: dark)"><img src="/darklogo.png" alt="Kore Bench System"></picture></a>
     <div class="links"><a href="#system">System</a><a href="#features">Modules</a><a href="#pricing">Plans</a><a href="#contact">Contact</a></div>
   </nav>
   <div class="copy" id="top">

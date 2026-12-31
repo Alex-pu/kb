@@ -9,6 +9,7 @@ interface DarajaCallbackBody {
   property_id?: string;
   outlet_id?: string;
   order_id?: string;
+  delivery_order_id?: string;
   bill_reference?: string;
   amount?: number;
   transaction_code?: string;
@@ -21,6 +22,7 @@ interface NormalizedCallback {
   property_id: string;
   outlet_id?: string;
   order_id?: string;
+  delivery_order_id?: string;
   bill_reference?: string;
   amount: number;
   transaction_code: string;
@@ -36,6 +38,7 @@ interface DarajaPaymentRow {
   property_id: string;
   outlet_id: string | null;
   order_id: string | null;
+  delivery_order_id: string | null;
   bill_reference: string | null;
   amount: number;
   transaction_code: string;
@@ -49,10 +52,6 @@ interface DarajaPaymentRow {
 }
 
 async function autoSettleRestaurantBill(payment: DarajaPaymentRow): Promise<{ status: string; message?: string }> {
-  if (!payment.bill_reference || !/^[0-9]{6}$/.test(payment.bill_reference) ||
-      !payment.outlet_id || payment.status !== "paid") {
-    return { status: "not_applicable" };
-  }
   const pool = getPool();
   if (!pool) throw new Error("DATABASE_URL is not configured.");
   const client = await pool.connect();
@@ -74,15 +73,161 @@ async function autoSettleRestaurantBill(payment: DarajaPaymentRow): Promise<{ st
       [payment.id],
     );
     const storedPayment = paymentResult.rows[0];
-    if (!storedPayment || storedPayment.status !== "paid" || storedPayment.applied_at) {
+    if (!storedPayment || storedPayment.applied_at) {
       await client.query("ROLLBACK");
       return { status: "already_applied" };
     }
-    if (storedPayment.bill_reference !== payment.bill_reference ||
-        !storedPayment.bill_reference ||
+
+    async function applyDeliveryPayment(payment: DarajaPaymentRow): Promise<{ status: string; message?: string }> {
+      const deliveryOrderId = payment.delivery_order_id ||
+        (payment.order_id?.startsWith("delivery:") ? payment.order_id.slice("delivery:".length) : null);
+      if (!deliveryOrderId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deliveryOrderId)) {
+        return { status: "not_applicable" };
+      }
+
+      const pool = getPool();
+      if (!pool) throw new Error("DATABASE_URL is not configured.");
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const storedPaymentResult = await client.query<{
+          id: string;
+          property_id: string;
+          outlet_id: string;
+          order_id: string | null;
+          delivery_order_id: string | null;
+          amount: string;
+          transaction_code: string;
+          status: string;
+          applied_at: Date | null;
+        }>(
+          `SELECT id, property_id, outlet_id, order_id, delivery_order_id, amount,
+                  transaction_code, status, applied_at
+           FROM daraja_payments WHERE id = $1 FOR UPDATE`,
+          [payment.id],
+        );
+        const storedPayment = storedPaymentResult.rows[0];
+        if (!storedPayment || storedPayment.status !== "paid" && storedPayment.status !== "failed" && storedPayment.status !== "timeout") {
+          await client.query("ROLLBACK");
+          return { status: "not_applicable" };
+        }
+
+        const orderResult = await client.query<{
+          id: string;
+          property_id: string;
+          outlet_id: string;
+          company_id: string;
+          total: string;
+          status: string;
+          payment_status: string;
+        }>(
+          `SELECT d.id, d.property_id, d.outlet_id, p.company_id, d.total, d.status, d.payment_status
+           FROM delivery_orders d
+           JOIN properties p ON p.id = d.property_id
+           WHERE d.id = $1 AND d.property_id = $2 AND d.outlet_id = $3
+           FOR UPDATE OF d`,
+          [deliveryOrderId, storedPayment.property_id, storedPayment.outlet_id],
+        );
+        const order = orderResult.rows[0];
+        if (!order) {
+          await client.query("ROLLBACK");
+          return { status: "order_not_found" };
+        }
+        if (storedPayment.delivery_order_id && storedPayment.delivery_order_id !== order.id) {
+          await client.query("ROLLBACK");
+          return { status: "order_mismatch" };
+        }
+
+        if (storedPayment.status === "paid" && Math.abs(Number(order.total) - Number(storedPayment.amount)) > 0.009) {
+          await client.query(
+            `UPDATE delivery_orders SET payment_status = 'exception', updated_at = NOW()
+             WHERE id = $1 AND status = 'awaiting_payment'`,
+            [order.id],
+          );
+          await client.query(
+            `INSERT INTO delivery_order_events
+               (property_id, outlet_id, order_id, actor_type, event_type, customer_message, event_data)
+             VALUES ($1, $2, $3, 'system', 'payment_exception', 'Payment needs to be checked by the restaurant.', $4::jsonb)`,
+            [
+              order.property_id,
+              order.outlet_id,
+              order.id,
+              JSON.stringify({ expected_amount: Number(order.total), received_amount: Number(storedPayment.amount) }),
+            ],
+          );
+          await client.query("COMMIT");
+          return { status: "amount_mismatch", message: "The payment was received, but its amount does not match the order." };
+        }
+
+        if (storedPayment.status === "paid" && order.status === "awaiting_payment" && order.payment_status !== "paid") {
+          await client.query(
+            `UPDATE delivery_orders
+             SET payment_status = 'paid', status = 'pending_review',
+                 payment_transaction_code = $2, updated_at = NOW()
+             WHERE id = $1`,
+            [order.id, storedPayment.transaction_code],
+          );
+          await client.query(
+            `INSERT INTO delivery_order_events
+               (property_id, outlet_id, order_id, actor_type, event_type, customer_message)
+             VALUES ($1, $2, $3, 'system', 'payment_confirmed', 'Payment confirmed. Your order is waiting for restaurant confirmation.')`,
+            [order.property_id, order.outlet_id, order.id],
+          );
+          await client.query(
+            `UPDATE daraja_payments SET applied_at = NOW(), updated_at = NOW()
+             WHERE id = $1 AND applied_at IS NULL`,
+            [storedPayment.id],
+          );
+          await client.query(
+            `INSERT INTO audit_log
+               (company_id, property_id, outlet_id, action_type, resource_type, resource_id, payload_after)
+             VALUES ($1, $2, $3, 'DELIVERY.PAYMENT_CONFIRMED', 'delivery_orders', $4, $5::jsonb)`,
+            [
+              order.company_id,
+              order.property_id,
+              order.outlet_id,
+              order.id,
+              JSON.stringify({ payment_id: storedPayment.id, transaction_code: storedPayment.transaction_code, amount: storedPayment.amount }),
+            ],
+          );
+          await client.query("COMMIT");
+          return { status: "payment_confirmed" };
+        }
+
+        if ((storedPayment.status === "failed" || storedPayment.status === "timeout") &&
+            order.status === "awaiting_payment" && order.payment_status !== "paid") {
+          await client.query(
+            `UPDATE delivery_orders SET payment_status = 'failed', updated_at = NOW()
+             WHERE id = $1`,
+            [order.id],
+          );
+          await client.query(
+            `INSERT INTO delivery_order_events
+               (property_id, outlet_id, order_id, actor_type, event_type, customer_message)
+             VALUES ($1, $2, $3, 'system', 'payment_failed', 'M-Pesa payment was not completed. You can try checkout again.')`,
+            [order.property_id, order.outlet_id, order.id],
+          );
+          await client.query("COMMIT");
+          return { status: "payment_failed" };
+        }
+
+        await client.query("COMMIT");
+        return { status: "already_applied" };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+
+    if (!payment.bill_reference || !/^[0-9]{6}$/.test(payment.bill_reference) ||
+        !payment.outlet_id || payment.status !== "paid" ||
+        storedPayment.status !== "paid" ||
+        storedPayment.bill_reference !== payment.bill_reference ||
         storedPayment.order_id !== storedPayment.bill_reference) {
       await client.query("ROLLBACK");
-      return { status: "not_applicable" };
+      return applyDeliveryPayment(payment);
     }
 
     const checkResult = await client.query<{
@@ -264,6 +409,7 @@ function normalizeCallback(raw: DarajaCallbackBody & Record<string, unknown>, re
       property_id: url.searchParams.get("property_id") || "",
       outlet_id: url.searchParams.get("outlet_id") || undefined,
       order_id: url.searchParams.get("order_id") || undefined,
+      delivery_order_id: url.searchParams.get("delivery_order_id") || undefined,
       bill_reference: url.searchParams.get("bill_reference") || undefined,
       amount,
       transaction_code: transactionCode,
@@ -281,6 +427,7 @@ function normalizeCallback(raw: DarajaCallbackBody & Record<string, unknown>, re
     return {
       property_id: propertyId,
       outlet_id: url.searchParams.get("outlet_id") || raw.outlet_id,
+      delivery_order_id: url.searchParams.get("delivery_order_id") || raw.delivery_order_id,
       bill_reference: typeof raw.BillRefNumber === "string" ? raw.BillRefNumber.trim() : raw.bill_reference,
       amount: Number(raw.TransAmount || raw.amount || 0),
       transaction_code: transactionCode,
@@ -301,6 +448,7 @@ function normalizeCallback(raw: DarajaCallbackBody & Record<string, unknown>, re
     property_id: raw.property_id,
     outlet_id: raw.outlet_id,
     order_id: raw.order_id,
+    delivery_order_id: raw.delivery_order_id,
     bill_reference: raw.bill_reference,
     amount: Number(raw.amount || 0),
     transaction_code: transactionCode,
@@ -333,7 +481,10 @@ export async function POST(request: Request) {
   }>(
     `SELECT callback_secret_encrypted, short_code
      FROM daraja_shop_configs
-     WHERE property_id = $1 AND outlet_id = $2 AND enabled = TRUE`,
+     WHERE property_id = $1 AND enabled = TRUE
+       AND (outlet_id = $2::uuid OR outlet_id IS NULL)
+     ORDER BY CASE WHEN outlet_id = $2::uuid THEN 0 ELSE 1 END
+     LIMIT 1`,
     [normalized.property_id, normalized.outlet_id || null],
   );
   const config = configResult.rows[0];
@@ -410,6 +561,7 @@ export async function POST(request: Request) {
       normalized.callback_payload,
       idempotencyKey,
       existingPaymentId || null,
+      normalized.delivery_order_id || null,
     ];
     const paymentResult = await query<DarajaPaymentRow>(
       `
@@ -425,15 +577,17 @@ export async function POST(request: Request) {
             payer_phone = COALESCE($8, payer_phone),
             status = $9,
             callback_payload = $10::jsonb,
+            delivery_order_id = COALESCE($13::uuid, delivery_order_id),
             updated_at = NOW()
           WHERE id = $12
-          RETURNING id, property_id, outlet_id, order_id, bill_reference, amount::float8 AS amount, transaction_code, checkout_request_id, payer_phone, status, callback_payload, applied_at, created_at, updated_at
+          RETURNING id, property_id, outlet_id, order_id, delivery_order_id, bill_reference, amount::float8 AS amount, transaction_code, checkout_request_id, payer_phone, status, callback_payload, applied_at, created_at, updated_at
         )
         INSERT INTO daraja_payments (
           property_id, outlet_id, order_id, bill_reference, amount, transaction_code,
-          checkout_request_id, payer_phone, status, callback_payload, idempotency_key, updated_at
+          checkout_request_id, payer_phone, status, callback_payload, idempotency_key, updated_at,
+          delivery_order_id
         )
-        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, NOW()
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, NOW(), $13::uuid
         WHERE NOT EXISTS (SELECT 1 FROM updated)
         ON CONFLICT (property_id, transaction_code)
         DO UPDATE SET
@@ -445,8 +599,9 @@ export async function POST(request: Request) {
           payer_phone = COALESCE(EXCLUDED.payer_phone, daraja_payments.payer_phone),
           status = EXCLUDED.status,
           callback_payload = EXCLUDED.callback_payload,
+          delivery_order_id = COALESCE(EXCLUDED.delivery_order_id, daraja_payments.delivery_order_id),
           updated_at = NOW()
-        RETURNING id, property_id, outlet_id, order_id, bill_reference, amount::float8 AS amount, transaction_code, checkout_request_id, payer_phone, status, callback_payload, applied_at, created_at, updated_at
+        RETURNING id, property_id, outlet_id, order_id, delivery_order_id, bill_reference, amount::float8 AS amount, transaction_code, checkout_request_id, payer_phone, status, callback_payload, applied_at, created_at, updated_at
       `,
       values,
     );

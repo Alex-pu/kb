@@ -258,6 +258,8 @@ export interface Kot {
   check_id: string;
   table_id: string;
   table_name: string;
+  source?: "restaurant" | "delivery";
+  delivery_order_id?: string;
   round: number;
   station: PrepStation;
   status: KotStatus;
@@ -265,6 +267,72 @@ export interface Kot {
   created_at: string;
   cancel_reason?: string;
   archived_at?: string;
+}
+
+export type DeliveryOrderStatus =
+  | "awaiting_payment"
+  | "pending_review"
+  | "awaiting_substitution"
+  | "accepted"
+  | "preparing"
+  | "ready_for_pickup"
+  | "picked_up"
+  | "arrived"
+  | "delivered"
+  | "declined";
+
+export interface DeliveryOrderLine {
+  id: string;
+  original_item_id: string | null;
+  original_item_name: string;
+  original_unit_price: number;
+  item_id: string | null;
+  item_name: string;
+  unit_price: number;
+  quantity: number;
+  prep_station: PrepStation;
+  instructions?: string | null;
+  line_status: "active" | "substitution_offered" | "substituted" | "removed";
+  offered_item_id?: string | null;
+  offered_item_name?: string | null;
+  offered_unit_price?: number | null;
+  substitution_response?: "pending" | "accepted" | "declined" | null;
+}
+
+export interface DeliveryOrder {
+  id: string;
+  order_number: string;
+  property_id: string;
+  outlet_id: string;
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  apartment_or_landmark?: string | null;
+  dropoff_latitude: number;
+  dropoff_longitude: number;
+  delivery_distance_km: number;
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  status: DeliveryOrderStatus;
+  payment_status: "pending" | "paid" | "failed" | "exception";
+  payment_transaction_code?: string | null;
+  prep_estimate_minutes?: number | null;
+  estimated_ready_at?: string | null;
+  assigned_rider_id?: string | null;
+  assigned_rider_name?: string | null;
+  lines: DeliveryOrderLine[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeliverySettings {
+  enabled: boolean;
+  origin_latitude: number | null;
+  origin_longitude: number | null;
+  delivery_radius_km: number;
+  delivery_fee: number;
+  average_rider_speed_kmh: number;
 }
 
 export type RoomStatus = "available" | "occupied" | "reserved" | "maintenance";
